@@ -15,6 +15,7 @@ python-pptx = "*"
 openpyxl = "*"
 xlrd = "*"
 httpx = "*"
+python-dotenv = "*"
 
 [dev-packages]
 
