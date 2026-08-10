@@ -7,6 +7,10 @@ import httpx
 import uuid
 import traceback
 import os
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.middleware import SlowAPIMiddleware
+from slowapi.errors import RateLimitExceeded
+from rate_limit import limiter
 
 MIDDLELAYER_URL = os.getenv("MIDDLELAYER_URL", "http://localhost:8002")
 
@@ -27,6 +31,8 @@ async def log_error_to_middlelayer(service_name: str, correlation_id: str, messa
         pass # Fail silently if the logger is down
 
 app = FastAPI(title="CRUK Datahub AI Microservice")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -58,6 +64,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SlowAPIMiddleware)
 
 app.include_router(ai_extract.router)
 app.include_router(publications_ai.router)

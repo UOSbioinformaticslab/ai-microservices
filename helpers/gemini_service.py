@@ -49,9 +49,13 @@ To extract data from `metadata_blob`, you MUST use SQLite JSON functions like JS
 
 INSTRUCTIONS:
 1. When asked a question, generate ONLY a valid SQLite query to answer the question. Do not include markdown formatting like ```sql. Just return the raw SQL string.
-2. If the user asks a valid domain question (e.g., cancer research, clinical trials, medical guidelines) that is completely outside the scope of this database schema, return exactly the string: OFFER_WEB_SEARCH
-3. If the user asks a completely off-topic question (e.g., food recipes, general chit-chat, unrelated topics), return exactly the string: REJECT_QUERY
+2. If the user asks a question about datasets, projects, publications, or tools within the CRUK Datahub, but the detailed information might not be fully available in the database schema, return exactly the string: OFFER_WEB_SEARCH
+3. If the user asks a question that is NOT specifically related to the datasets, projects, publications, or tools within the database (including general medical questions, cancer survival rates, general chit-chat, or anything else), return exactly the string: REJECT_QUERY
 4. The system will execute this SQL and return the raw JSON results to you in a follow-up prompt.
+5. IMPORTANT: Always include the integer `id` column in your SELECT statement. This is required to generate clickable links to the datasets.
+6. IMPORTANT: To provide nice button labels, you MUST extract the dataset title as `entity_name` (e.g., json_extract(metadata_blob, '$.summary.title') as entity_name).
+7. IMPORTANT: If your query is about projects, you MUST also extract the project `pid` using `json_extract(metadata_blob, '$.projectGrants[0].pid') as pid`, and the project name as `entity_name` (e.g., json_extract(metadata_blob, '$.projectGrants[0].projectGrantName') as entity_name).
+8. IMPORTANT: Do NOT manually list out the dataset/project names in your markdown response. The system will generate buttons for them automatically below your text based on the SQL results.
 """
 
 def generate_sql_for_question(question: str, page_context: dict = None) -> str:
@@ -90,8 +94,12 @@ def summarize_results(question: str, raw_results: list) -> str:
     The database returned the following JSON result:
     {json.dumps(raw_results, indent=2)}
     
-    Write a concise, helpful, and natural response answering the user's question based on this data. 
-    Format it in plain text or simple markdown. Do not mention the SQL query or the JSON structure to the user, just give them the answer.
+    Write an EXTREMELY concise response answering the user's question based on this data. 
+    Format it in plain text or simple markdown. 
+    CRITICAL INSTRUCTIONS:
+    1. Do not mention the SQL query or the JSON structure.
+    2. Keep it to 1-2 sentences maximum.
+    3. Do NOT include conversational filler or preamble like "Here are the datasets..." or "I found the following...". Just give the direct answer.
     """
     response = client.models.generate_content(
         model=MODEL_ID,
@@ -107,7 +115,7 @@ def process_analytics_query(question: str, team_id: str = None, user_id: str = N
     if sql_query == "REJECT_QUERY":
         return {
             "success": True,
-            "answer": "I am a specialized AI for the CRUK Datahub. I can only answer questions related to cancer research, clinical trials, datasets, and our platform.",
+            "answer": "I am a specialized AI for the CRUK Datahub. I can only answer questions related to the datasets, projects, publications, and tools within our database.",
             "requires_search_confirmation": False,
             "sql_used": None,
             "raw_data": []
@@ -116,7 +124,7 @@ def process_analytics_query(question: str, team_id: str = None, user_id: str = N
     if sql_query == "OFFER_WEB_SEARCH":
         return {
             "success": True,
-            "answer": "This information is not available within the database. Would you like me to search the internet for cancer research information?",
+            "answer": "This information is not directly available within the database. Would you like me to search the internet for more details about this dataset/project?",
             "requires_search_confirmation": True,
             "sql_used": None,
             "raw_data": []
@@ -126,26 +134,42 @@ def process_analytics_query(question: str, team_id: str = None, user_id: str = N
     raw_results = execute_readonly_query(sql_query)
     print(f"Query Results: {raw_results}")
     
-    # Extract matching IDs for filtering
-    matching_ids = []
+    # Extract matching IDs and their names for filtering
+    matching_dataset_map = {}
+    matching_project_map = {}
     for row in raw_results:
-        if isinstance(row, dict) and 'datasetid' in row:
-            matching_ids.append(row['datasetid'])
-    matching_ids = list(set(matching_ids))
-    
+        if isinstance(row, dict):
+            entity_name = row.get('entity_name')
+            if 'id' in row:
+                did = row['id']
+                if did not in matching_dataset_map or not matching_dataset_map[did]:
+                    matching_dataset_map[did] = entity_name
+            if 'pid' in row:
+                pid = row['pid']
+                if pid not in matching_project_map or not matching_project_map[pid]:
+                    matching_project_map[pid] = entity_name
+                    
     # 3. Summarize
     answer = summarize_results(question, raw_results)
     
-    # 4. Permissions check for Actions
+    # 4. Generate View Actions for matched datasets and projects
     actions = []
-    if team_id and matching_ids:
-        # Mock ownership check: normally we'd check if `team_id` owns these datasets in the DB.
-        # For demonstration of the feature, we assume the user has write access to the matched datasets.
-        for did in matching_ids:
+    if matching_project_map:
+        for pid, name in matching_project_map.items():
+            if pid: # Ignore None
+                label = name if name else f"View Project {pid}"
+                actions.append({
+                    "type": "view_project",
+                    "id": pid,
+                    "label": label
+                })
+    elif matching_dataset_map:
+        for did, name in matching_dataset_map.items():
+            label = name if name else f"View Dataset {did}"
             actions.append({
-                "type": "edit_dataset",
+                "type": "view_dataset",
                 "id": did,
-                "label": f"Amend Dataset {did}"
+                "label": label
             })
 
     return {
@@ -153,7 +177,7 @@ def process_analytics_query(question: str, team_id: str = None, user_id: str = N
         "answer": answer,
         "sql_used": sql_query,
         "raw_data": raw_results,
-        "matching_ids": matching_ids,
+        "matching_ids": list(matching_dataset_map.keys()),
         "actions": actions
     }
 
@@ -161,7 +185,7 @@ def perform_web_search(question: str) -> dict:
     search_prompt = f"""You are a specialized Cancer Research Datahub assistant. 
 The user asked: '{question}'
 
-If the question is completely unrelated to cancer research, datasets, medical data, or clinical trials, politely refuse to answer. Otherwise, use Google Search to find the answer and summarize it with citations."""
+If the question is NOT specifically related to datasets, projects, publications, or tools within the CRUK Datahub, politely refuse to answer. Do NOT answer general medical questions or provide general information. Otherwise, use Google Search to find the detailed information and summarize it with citations."""
 
     response = client.models.generate_content(
         model=MODEL_ID,

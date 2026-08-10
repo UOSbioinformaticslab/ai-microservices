@@ -16,6 +16,7 @@ openpyxl = "*"
 xlrd = "*"
 httpx = "*"
 python-dotenv = "*"
+slowapi = "*"
 
 [dev-packages]
 

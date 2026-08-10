@@ -7,8 +7,12 @@ By operating as an independent "middle layer," it ensures that the primary datab
 ## Features
 1. **Dataset Metadata Extraction**: Automatically parses uploaded documents (PDF, DOCX, PPTX, TXT, Excel) and uses Google's Gemini AI to extract structured metadata that matches the Datahub schema.
 2. **DOI Publication Lookup**: Fetches structured publication data directly from the Crossref API (and prepares the payload for AI processing).
+3. **Conversational Analytics (Chatbot)**: Provides a natural language interface for users to query datasets and projects in the database. 
+   - Uses Gemini AI to construct SQLite queries.
+   - Secures the endpoint using `slowapi` rate-limiting (5 requests/minute).
+   - Validates Cloudflare Turnstile tokens to prevent automated bot abuse and manage API costs.
 
-> **Note:** This microservice does *not* connect to the PostgreSQL database. It exclusively returns structured JSON payloads which the frontend application must then send to the main backend to be saved.
+> **Note:** This microservice does *not* connect to the PostgreSQL database for extraction. However, the Conversational Analytics endpoint connects to a read-only SQLite database instance to answer user queries.
 
 ## Prerequisites
 
