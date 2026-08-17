@@ -11,3 +11,4 @@ openpyxl
 xlrd
 httpx
 slowapi
+psycopg2-binary

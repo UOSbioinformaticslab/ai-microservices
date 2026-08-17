@@ -1,21 +1,29 @@
-import sqlite3
 import os
+import sqlite3
 
-DB_PATH = "/Users/skw24/CRUK/website/basic/basic_backend/cruk_datahub.db"
+# Fetch the database URL from the environment, defaulting to the local SQLite path
+DATABASE_PUBLIC_URL = os.getenv("DATABASE_PUBLIC_URL", "sqlite:////Users/sarahwooller/Sussex/CRUK/website/basic/basic_backend/cruk_datahub.db")
 
 def get_readonly_connection():
     """
-    Returns a strictly read-only SQLite connection.
-    This prevents any AI-generated SQL from modifying or dropping tables.
+    Returns a strictly read-only connection depending on the DATABASE_PUBLIC_URL.
     """
-    if not os.path.exists(DB_PATH):
-        raise FileNotFoundError(f"Database not found at {DB_PATH}")
-    
-    # Open connection in read-only mode using URI
-    uri = f"file:{DB_PATH}?mode=ro"
-    conn = sqlite3.connect(uri, uri=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    if DATABASE_PUBLIC_URL.startswith("postgres"):
+        import psycopg2
+        # Connect to postgres
+        conn = psycopg2.connect(DATABASE_PUBLIC_URL)
+        conn.set_session(readonly=True)
+        return conn, "postgres"
+    elif DATABASE_PUBLIC_URL.startswith("sqlite"):
+        path = DATABASE_PUBLIC_URL.replace("sqlite:///", "")
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"Database not found at {path}")
+        uri = f"file:{path}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+        conn.row_factory = sqlite3.Row
+        return conn, "sqlite"
+    else:
+        raise ValueError("Unsupported database URL scheme. Use postgresql:// or sqlite:///")
 
 def execute_readonly_query(sql_query: str):
     """
@@ -29,9 +37,14 @@ def execute_readonly_query(sql_query: str):
         if f"{word} " in lower_query:
             raise ValueError(f"Forbidden SQL keyword detected: {word}")
 
-    conn = get_readonly_connection()
+    conn, db_type = get_readonly_connection()
     try:
-        cursor = conn.cursor()
+        if db_type == "postgres":
+            import psycopg2.extras
+            cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
+        else:
+            cursor = conn.cursor()
+            
         cursor.execute(sql_query)
         rows = cursor.fetchall()
         return [dict(row) for row in rows]
