@@ -34,6 +34,22 @@ app = FastAPI(title="CRUK Datahub AI Microservice")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    response = JSONResponse(
+        status_code=exc.status_code,
+        content={"message": exc.detail},
+    )
+    origin = request.headers.get("origin")
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "*"
+    return response
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     correlation_id = str(uuid.uuid4())
@@ -50,17 +66,24 @@ async def global_exception_handler(request: Request, exc: Exception):
         stack_trace=stack_trace
     )
 
-    return JSONResponse(
+    response = JSONResponse(
         status_code=500,
-        content={"message": "An unexpected error occurred.", "correlation_id": correlation_id},
+        content={"message": message, "stack_trace": stack_trace, "correlation_id": correlation_id},
         background=background_tasks
     )
+    origin = request.headers.get("origin")
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "*"
+    return response
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
                    "https://crukdatahub-production.up.railway.app",
-                    "https://crukdatahub-dev.up.railway.app"
+                   "https://crukdatahub-dev.up.railway.app",
                    "https://crukdatahub-staging.up.railway.app"],  # can be called from the frontend.
     allow_credentials=True,
     allow_methods=["*"],

@@ -115,7 +115,7 @@ def process_analytics_query(question: str, team_id: str = None, user_id: str = N
     if sql_query == "REJECT_QUERY":
         return {
             "success": True,
-            "answer": "I am a specialized AI for the CRUK Datahub. I can only answer questions related to the datasets, projects, publications, and tools within our database.",
+            "answer": "I am a specialized AI for the CRUK Datahub. I can only answer questions related to the datasets, projects, publications, and tools within our database. If you notice any symptoms that are not normal for you speak to a GP or go to https://www.nhs.uk/conditions/cancer/",
             "requires_search_confirmation": False,
             "sql_used": None,
             "raw_data": []
