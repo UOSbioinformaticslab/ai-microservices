@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routers import ai_extract, publications_ai, ai_analytics
+from routers import ai_extract, publications_ai, ai_analytics, tools_ai
 from fastapi import Request, BackgroundTasks
 from fastapi.responses import JSONResponse
 import httpx
@@ -58,7 +58,9 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "https://crukdatahub-production.up.railway.app",
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
+                   "https://crukdatahub-production.up.railway.app",
+                    "https://crukdatahub-dev.up.railway.app"
                    "https://crukdatahub-staging.up.railway.app"],  # can be called from the frontend.
     allow_credentials=True,
     allow_methods=["*"],
@@ -69,6 +71,7 @@ app.add_middleware(SlowAPIMiddleware)
 app.include_router(ai_extract.router)
 app.include_router(publications_ai.router)
 app.include_router(ai_analytics.router, prefix="/api/ai", tags=["analytics"])
+app.include_router(tools_ai.router)
 
 @app.get("/")
 def health_check():

@@ -5,7 +5,9 @@ python-multipart==0.0.12
 google-genai
 PyPDF2
 python-docx
+python-dotenv==1.0.1
 python-pptx
 openpyxl
 xlrd
 httpx
+slowapi

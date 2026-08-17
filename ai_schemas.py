@@ -83,3 +83,6 @@ class Dataset(BaseModel):
 class ExtractionResponse(BaseModel):
     dataset: Dataset = Field(description="The complete extracted dataset metadata matching the CRUK schema")
     conflicts: List[Conflict] = Field(default_factory=list, description="A list of any conflicts found between the existing data and the incoming document")
+
+class ToolsDiscoveryResponse(BaseModel):
+    github_urls: List[str] = Field(description="A list of github.com repository URLs found for the dataset")
