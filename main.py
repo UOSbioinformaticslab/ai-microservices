@@ -1,4 +1,11 @@
-from fastapi import FastAPI
+import os
+from dotenv import load_dotenv
+
+# Ensure .env from this directory is loaded
+env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
+load_dotenv(env_path)
+
+from fastapi import FastAPI, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from routers import ai_extract, publications_ai, ai_analytics, tools_ai
 from fastapi import Request, BackgroundTasks

@@ -7,8 +7,13 @@ from helpers.db_connector import execute_readonly_query
 
 load_dotenv()
 
-# Initialize Gemini Client
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+# Lazy Gemini Client helper
+def get_client():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY environment variable is not set.")
+    return genai.Client(api_key=api_key)
+
 MODEL_ID = 'gemini-3.5-flash'
 
 DB_SCHEMA_CONTEXT = """
@@ -73,7 +78,7 @@ def generate_sql_for_question(question: str, page_context: dict = None) -> str:
             context_str += f"\n\nCRITICAL CONTEXT: The user is currently browsing the full list of datasets. Answer accordingly."
 
     prompt = f"{context_str}\n\nUSER QUESTION: {question}\n\nGenerate the SQLite query:"
-    response = client.models.generate_content(
+    response = get_client().models.generate_content(
         model=MODEL_ID,
         contents=prompt
     )
@@ -101,7 +106,7 @@ def summarize_results(question: str, raw_results: list) -> str:
     2. Keep it to 1-2 sentences maximum.
     3. Do NOT include conversational filler or preamble like "Here are the datasets..." or "I found the following...". Just give the direct answer.
     """
-    response = client.models.generate_content(
+    response = get_client().models.generate_content(
         model=MODEL_ID,
         contents=prompt
     )
@@ -187,7 +192,7 @@ The user asked: '{question}'
 
 If the question is NOT specifically related to datasets, projects, publications, or tools within the CRUK Datahub, politely refuse to answer. Do NOT answer general medical questions or provide general information. Otherwise, use Google Search to find the detailed information and summarize it with citations."""
 
-    response = client.models.generate_content(
+    response = get_client().models.generate_content(
         model=MODEL_ID,
         contents=search_prompt,
         config=types.GenerateContentConfig(
