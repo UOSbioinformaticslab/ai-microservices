@@ -7,6 +7,7 @@ from google import genai
 from google.genai import types
 from ai_schemas import ExtractionResponse
 from helpers.ai_prompts import SYSTEM_PROMPT
+from helpers.gemini_service import generate_content_with_fallback
 import PyPDF2
 import io
 
@@ -92,9 +93,6 @@ async def extract_metadata(
     if not api_key:
         raise HTTPException(status_code=500, detail="GEMINI_API_KEY environment variable is not set.")
 
-    # Initialize Gemini client
-    client = genai.Client(api_key=api_key)
-
     prompt = f"""
     {SYSTEM_PROMPT}
 
@@ -108,8 +106,7 @@ async def extract_metadata(
     """
 
     try:
-        response = client.models.generate_content(
-            model='gemini-3.5-flash',
+        response = generate_content_with_fallback(
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",

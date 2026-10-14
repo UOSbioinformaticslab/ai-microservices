@@ -14,7 +14,40 @@ def get_client():
         raise ValueError("GEMINI_API_KEY environment variable is not set.")
     return genai.Client(api_key=api_key)
 
-MODEL_ID = 'gemini-3.5-flash'
+PRIMARY_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+FALLBACK_MODELS = [
+    model for model in [
+        PRIMARY_MODEL,
+        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite"),
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash"
+    ] if model
+]
+MODEL_CANDIDATES = list(dict.fromkeys(FALLBACK_MODELS))
+MODEL_ID = PRIMARY_MODEL
+
+def generate_content_with_fallback(contents, config=None, models=None):
+    """
+    Attempts content generation using the primary model and gracefully falls back to secondary models
+    if high-demand errors (503 UNAVAILABLE), rate limits, or server errors occur.
+    """
+    candidate_models = models or MODEL_CANDIDATES
+    last_error = None
+
+    for model in candidate_models:
+        try:
+            client = get_client()  # Fresh client ensures clean connection state on retries
+            kwargs = {"model": model, "contents": contents}
+            if config:
+                kwargs["config"] = config
+            return client.models.generate_content(**kwargs)
+        except Exception as e:
+            last_error = e
+            print(f"[Gemini Service] Warning: model '{model}' failed: {e}. Trying fallback...")
+            continue
+
+    raise last_error
+
 
 DB_SCHEMA_CONTEXT = """
 You are an expert Data Analyst AI for the CRUK Datahub. 
@@ -78,10 +111,7 @@ def generate_sql_for_question(question: str, page_context: dict = None) -> str:
             context_str += f"\n\nCRITICAL CONTEXT: The user is currently browsing the full list of datasets. Answer accordingly."
 
     prompt = f"{context_str}\n\nUSER QUESTION: {question}\n\nGenerate the SQLite query:"
-    response = get_client().models.generate_content(
-        model=MODEL_ID,
-        contents=prompt
-    )
+    response = generate_content_with_fallback(contents=prompt)
     sql = response.text.strip()
     # Strip markdown if Gemini accidentally included it
     if sql.startswith("```sql"):
@@ -106,10 +136,7 @@ def summarize_results(question: str, raw_results: list) -> str:
     2. Keep it to 1-2 sentences maximum.
     3. Do NOT include conversational filler or preamble like "Here are the datasets..." or "I found the following...". Just give the direct answer.
     """
-    response = get_client().models.generate_content(
-        model=MODEL_ID,
-        contents=prompt
-    )
+    response = generate_content_with_fallback(contents=prompt)
     return response.text.strip()
 
 def process_analytics_query(question: str, team_id: str = None, user_id: str = None, page_context: dict = None) -> dict:
@@ -192,8 +219,7 @@ The user asked: '{question}'
 
 If the question is NOT specifically related to datasets, projects, publications, or tools within the CRUK Datahub, politely refuse to answer. Do NOT answer general medical questions or provide general information. Otherwise, use Google Search to find the detailed information and summarize it with citations."""
 
-    response = get_client().models.generate_content(
-        model=MODEL_ID,
+    response = generate_content_with_fallback(
         contents=search_prompt,
         config=types.GenerateContentConfig(
             tools=[{"google_search": {}}]
