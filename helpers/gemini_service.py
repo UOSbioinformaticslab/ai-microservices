@@ -86,6 +86,7 @@ The `metadata_blob` contains rich JSON. Here is an example of its structure:
 To extract data from `metadata_blob`, you MUST use SQLite JSON functions like JSON_EXTRACT(metadata_blob, '$.summary.title') or json_each().
 
 INSTRUCTIONS:
+0. If the user asks more than one distinct question or requests multiple independent result sets (e.g. "Which datasets have X, and what is Y in dataset Z?"), return exactly the string: NON_SINGULAR_QUERY. (Note: A single question with multiple filter conditions, like "Which datasets are about lung cancer and have BAM files?", is a single question and should generate a SQL query.)
 1. When asked a question, generate ONLY a valid SQLite query to answer the question. Do not include markdown formatting like ```sql. Just return the raw SQL string.
 2. If the user asks a question about datasets, projects, publications, or tools within the CRUK Datahub, but the detailed information might not be fully available in the database schema, return exactly the string: OFFER_WEB_SEARCH
 3. If the user asks a question that is NOT specifically related to the datasets, projects, publications, or tools within the database (including general medical questions, cancer survival rates, general chit-chat, or anything else), return exactly the string: REJECT_QUERY
@@ -102,7 +103,7 @@ def generate_sql_for_question(question: str, page_context: dict = None) -> str:
     if page_context:
         page = page_context.get("page")
         entity_id = page_context.get("entity_id")
-        
+
         if page == "dataset_detail" and entity_id:
             context_str += f"\n\nCRITICAL CONTEXT: The user is currently viewing the specific dataset with ID/datasetid '{entity_id}'. If they ask a generic question like 'does it have X', they are referring to this specific dataset. You MUST construct your SQL to filter specifically for id={entity_id} or datasetid='{entity_id}' unless the user explicitly asks about ALL datasets."
         elif page == "project_detail" and entity_id:
@@ -144,6 +145,15 @@ def process_analytics_query(question: str, team_id: str = None, user_id: str = N
     sql_query = generate_sql_for_question(question, page_context)
     print(f"Generated SQL: {sql_query}")
     
+    if sql_query == "NON_SINGULAR_QUERY":
+        return {
+            "success": True,
+            "answer": "Please ask one question at a time.",
+            "requires_search_confirmation": False,
+            "sql_used": None,
+            "raw_data": []
+        }
+
     if sql_query == "REJECT_QUERY":
         return {
             "success": True,
