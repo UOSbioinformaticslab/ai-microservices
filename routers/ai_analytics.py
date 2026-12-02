@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from helpers.gemini_service import process_analytics_query, perform_web_search
+from helpers.db_connector import check_is_sandbox
 import httpx
 import os
 
@@ -24,6 +25,9 @@ async def chat_with_analytics(request: Request, req: ChatRequest):
     Unified endpoint for Discovery Chat (public) and Analytics Chat (admin).
     The context string allows us to customize prompt instructions if needed.
     """
+    if check_is_sandbox(team_id=req.team_id, header_flag=request.headers.get("x-is-sandbox")):
+        raise HTTPException(status_code=403, detail="AI Chat services are disabled in Sandbox mode to conserve LLM resources.")
+
     # Verify Turnstile Token
     TURNSTILE_SECRET = os.getenv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA")
     if not req.turnstile_token:

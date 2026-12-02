@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional, Any, Dict
+from typing import List, Optional
 
 class Conflict(BaseModel):
     path: List[str] = Field(description="The JSON path to the field, e.g. ['summary', 'abstract']")
@@ -39,7 +39,7 @@ class StructuralColumn(BaseModel):
     dataType: Optional[str] = None
     description: Optional[str] = None
     sensitive: Optional[bool] = None
-    values: Optional[List[Any]] = None
+    values: Optional[List[str]] = None
 
 class StructuralTable(BaseModel):
     name: Optional[str] = None

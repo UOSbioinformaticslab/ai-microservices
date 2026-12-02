@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Body
+from fastapi import APIRouter, HTTPException, Body, Request
 from typing import Optional, List
 import os
 import json
@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from google import genai
 from google.genai import types
 from ai_schemas import ToolsDiscoveryResponse
+from helpers.db_connector import check_is_sandbox
 import base64
 
 router = APIRouter(
@@ -17,9 +18,13 @@ router = APIRouter(
 class DiscoverRequest(BaseModel):
     dataset_name: str
     dataset_abstract: str
+    team_id: Optional[int] = None
 
 @router.post("/discover")
-async def discover_tools(request: DiscoverRequest):
+async def discover_tools(request: DiscoverRequest, raw_req: Request):
+    if check_is_sandbox(team_id=request.team_id, header_flag=raw_req.headers.get("x-is-sandbox")):
+        raise HTTPException(status_code=403, detail="AI Tool Discovery is disabled in Sandbox mode to conserve LLM resources.")
+
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=500, detail="GEMINI_API_KEY environment variable is not set.")

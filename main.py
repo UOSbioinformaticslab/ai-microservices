@@ -7,7 +7,11 @@ load_dotenv(env_path)
 
 from fastapi import FastAPI, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
+import asyncio
+from datetime import datetime, timedelta, timezone
 from routers import ai_extract, publications_ai, ai_analytics, tools_ai
+from helpers.gemini_service import refresh_working_models, get_active_models
 from fastapi import Request, BackgroundTasks
 from fastapi.responses import JSONResponse
 import httpx
@@ -37,7 +41,40 @@ async def log_error_to_middlelayer(service_name: str, correlation_id: str, messa
     except Exception:
         pass # Fail silently if the logger is down
 
-app = FastAPI(title="CRUK Datahub AI Microservice")
+async def _daily_model_probe_loop():
+    """Run Gemini model discovery daily at MODEL_PROBE_HOUR_UTC:MODEL_PROBE_MINUTE_UTC (default 1:00 GMT/UTC)."""
+    probe_hour = int(os.getenv("MODEL_PROBE_HOUR_UTC", "1"))
+    probe_minute = int(os.getenv("MODEL_PROBE_MINUTE_UTC", "0"))
+
+    while True:
+        now = datetime.now(timezone.utc)
+        next_run = now.replace(hour=probe_hour, minute=probe_minute, second=0, microsecond=0)
+        if next_run <= now:
+            next_run += timedelta(days=1)
+        wait_seconds = (next_run - now).total_seconds()
+        print(
+            f"[Gemini Service] Next scheduled model probe at {next_run.strftime('%Y-%m-%dT%H:%M:%SZ')} "
+            f"(in {int(wait_seconds)}s)"
+        )
+        await asyncio.sleep(wait_seconds)
+        await asyncio.to_thread(refresh_working_models, f"scheduled-{probe_hour:02d}{probe_minute:02d}-gmt")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await asyncio.to_thread(refresh_working_models, "startup")
+    probe_task = asyncio.create_task(_daily_model_probe_loop())
+    try:
+        yield
+    finally:
+        probe_task.cancel()
+        try:
+            await probe_task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="CRUK Datahub AI Microservice", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -47,7 +84,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     response = JSONResponse(
         status_code=exc.status_code,
-        content={"message": exc.detail},
+        content={"detail": exc.detail, "message": exc.detail},
     )
     origin = request.headers.get("origin")
     if origin:
@@ -73,9 +110,18 @@ async def global_exception_handler(request: Request, exc: Exception):
         stack_trace=stack_trace
     )
 
+    debug_mode = os.getenv("DEBUG", "false").lower() == "true"
+    error_content = {
+        "detail": message if debug_mode else "An internal server error occurred.",
+        "message": message if debug_mode else "An internal server error occurred.",
+        "correlation_id": correlation_id,
+    }
+    if debug_mode:
+        error_content["stack_trace"] = stack_trace
+
     response = JSONResponse(
         status_code=500,
-        content={"message": message, "stack_trace": stack_trace, "correlation_id": correlation_id},
+        content=error_content,
         background=background_tasks
     )
     origin = request.headers.get("origin")
@@ -105,4 +151,10 @@ app.include_router(tools_ai.router)
 
 @app.get("/")
 def health_check():
-    return {"status": "ok", "service": "ai-microservice"}
+    models = get_active_models()
+    return {
+        "status": "ok",
+        "service": "ai-microservice",
+        "current_model": models[0] if models else None,
+        "active_models": models,
+    }
