@@ -80,19 +80,34 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://crukdatahub-production.up.railway.app",
+    "https://crukdatahub-dev.up.railway.app",
+    "https://crukdatahub-staging.up.railway.app",
+]
+
+
+def _add_cors_headers(response: JSONResponse, request: Request) -> JSONResponse:
+    """Attach CORS headers to error responses only for explicitly allowed origins."""
+    origin = request.headers.get("origin")
+    if origin and origin in ALLOWED_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "*"
+        response.headers["Vary"] = "Origin"
+    return response
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     response = JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail, "message": exc.detail},
     )
-    origin = request.headers.get("origin")
-    if origin:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Access-Control-Allow-Methods"] = "*"
-        response.headers["Access-Control-Allow-Headers"] = "*"
-    return response
+    return _add_cors_headers(response, request)
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -124,20 +139,11 @@ async def global_exception_handler(request: Request, exc: Exception):
         content=error_content,
         background=background_tasks
     )
-    origin = request.headers.get("origin")
-    if origin:
-        response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        response.headers["Access-Control-Allow-Methods"] = "*"
-        response.headers["Access-Control-Allow-Headers"] = "*"
-    return response
+    return _add_cors_headers(response, request)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173",
-                   "https://crukdatahub-production.up.railway.app",
-                   "https://crukdatahub-dev.up.railway.app",
-                   "https://crukdatahub-staging.up.railway.app"],  # can be called from the frontend.
+    allow_origins=ALLOWED_ORIGINS,  # can be called from the frontend.
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
